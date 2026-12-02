@@ -1,0 +1,13 @@
+{
+  "title": "Daily Mass readings",
+  "tooltip": "Daily Mass readings",
+  "loading": "Loading today’s reading…",
+  "loadError": "The reading could not be loaded. Press Enter or R to try again.",
+  "sourceHint": "Source: United States Conference of Catholic Bishops RSS feed · Your place is saved automatically · Enter or R refreshes",
+  "previous": "Previous reading",
+  "next": "Next reading",
+  "gospelOnly": "Gospel only",
+  "showAll": "All readings",
+  "gospelShortcut": "Press G to toggle Gospel-only mode",
+  "openSource": "Open the full USCCB page"
+}

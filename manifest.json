@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "ggraves.usccb-daily-readings",
+  "name": "Daily Readings",
+  "version": "1.0.0",
+  "author": "ggraves",
+  "license": "MIT",
+  "description": "USCCB daily Mass readings in a bar dropdown",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Daily Readings",
+    "description": "USCCB daily Mass readings in a dropdown",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
