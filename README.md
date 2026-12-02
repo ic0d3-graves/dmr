@@ -63,3 +63,11 @@ readings and saved scroll positions.
 
 This plugin is MIT licensed. Reading content is provided by the USCCB RSS feed;
 USCCB owns its content and trademarks.
+
+### USCCB permission
+
+On December 2, 2026, the USCCB Office of Biblical Apostolate, Licensing
+approved the described use of the USCCB Daily Readings RSS feed in this free
+desktop plugin, limited to displaying the daily readings RSS feed. This
+permission applies to USCCB content; the MIT License applies only to this
+plugin's source code.
