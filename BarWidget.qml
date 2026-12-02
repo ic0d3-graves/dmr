@@ -17,6 +17,19 @@ Ui.BarWidget {
     || linkedService
   readonly property bool underFullscreen: bar ? bar.underFullscreen === true : false
   readonly property string loadingTooltip: strings.t("loading")
+  // A bar slot is square on left/right bars. Keeping this separate from the
+  // horizontal status-slot token makes the icon and the open-panel mark fit
+  // either orientation, while fixedEdge remains the host's growth contract.
+  readonly property int iconSlotSize: root.vertical
+    ? Math.max(Commons.Style.space(16), root.barSize)
+    : Commons.Style.bar.statusSlot
+  readonly property bool fixedAtStart: root.fixedEdge === "start"
+  readonly property real panelIndicatorExtent: Math.max(
+    Commons.Style.space(10), Math.round(root.iconSlotSize * 0.55))
+  readonly property real openPanelIndicatorWidth: root.vertical
+    ? root.panelIndicatorExtent : button.implicitWidth
+  readonly property real openPanelIndicatorHeight: root.vertical
+    ? button.implicitHeight : root.panelIndicatorExtent
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -75,7 +88,7 @@ Ui.BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "\uf02d"
-    slotSize: Commons.Style.bar.statusSlot
+    slotSize: root.iconSlotSize
     tooltipText: panelLoader.item && panelLoader.item.loading
       ? panelLoader.item.loadingLabel
       : strings.t("tooltip")
