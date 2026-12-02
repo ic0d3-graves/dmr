@@ -5,6 +5,8 @@ the current readings from the United States Conference of Catholic Bishops
 (USCCB). It keeps recently loaded readings and each reading's scroll position
 locally, so they remain available when the feed is temporarily unavailable.
 
+![Daily Mass Readings panel](preview.png)
+
 ## Install
 
 Install directly from its published Git repository:
