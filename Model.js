@@ -9,16 +9,49 @@ function readingUrl() {
   return "https://bible.usccb.org/readings.rss"
 }
 
+function decodeEntity(entity) {
+  var lowerEntity = String(entity || "").toLowerCase()
+  if (lowerEntity === "nbsp" || lowerEntity === "#160") return " "
+  if (lowerEntity === "amp") return "&"
+  if (lowerEntity === "quot") return "\""
+  if (lowerEntity === "#39" || lowerEntity === "apos") return "'"
+  if (lowerEntity === "lt") return "<"
+  if (lowerEntity === "gt") return ">"
+
+  var radix = lowerEntity.charAt(1) === "x" ? 16 : 10
+  var digits = lowerEntity.charAt(0) === "#" ? lowerEntity.slice(radix === 16 ? 2 : 1) : ""
+  if (digits === "" || digits.length > 8) return "&" + entity + ";"
+
+  var codepoint = 0
+  for (var index = 0; index < digits.length; index++) {
+    var digit = digits.charCodeAt(index)
+    var value = digit >= 48 && digit <= 57 ? digit - 48
+      : digit >= 97 && digit <= 102 ? digit - 87 : -1
+    if (value < 0 || value >= radix) return "&" + entity + ";"
+    codepoint = codepoint * radix + value
+  }
+  return codepoint > 0 && codepoint <= 65535 ? String.fromCharCode(codepoint) : "&" + entity + ";"
+}
+
 function decodeEntities(value) {
-  return String(value || "")
-    .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, "\"")
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&#(\d+);/g, function(_, decimal) { return String.fromCharCode(Number(decimal)) })
-    .replace(/&#x([0-9a-f]+);/gi, function(_, hex) { return String.fromCharCode(parseInt(hex, 16)) })
+  var source = String(value || "")
+  var output = []
+  for (var cursor = 0; cursor < source.length; cursor++) {
+    if (source.charAt(cursor) !== "&") {
+      output.push(source.charAt(cursor))
+      continue
+    }
+
+    var end = cursor + 1
+    while (end < source.length && end - cursor <= 12 && source.charAt(end) !== ";") end += 1
+    if (end >= source.length || source.charAt(end) !== ";") {
+      output.push("&")
+      continue
+    }
+    output.push(decodeEntity(source.slice(cursor + 1, end)))
+    cursor = end
+  }
+  return output.join("")
 }
 
 function firstRssDescription(source) {
@@ -91,13 +124,153 @@ function rssElementContent(value, name) {
 }
 
 function rssField(source, name) {
-  var match = String(source || "").match(new RegExp("<" + name + "\\b[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"))
-  return match ? decodeEntities(match[1]).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : ""
+  return normalizeText(markupToPlainText(decodeEntities(rssElementContent(source, name))))
 }
 
 function safeUsccbLink(value) {
   var link = String(value || "").trim()
-  return /^https:\/\/bible\.usccb\.org\//i.test(link) ? link : ""
+  var approvedPrefix = "https://bible.usccb.org/"
+  return link.slice(0, approvedPrefix.length).toLowerCase() === approvedPrefix ? link : ""
+}
+
+function isMarkupBreak(name) {
+  return name === "br" || name === "p" || name === "div" || name === "li"
+    || name === "h1" || name === "h2" || name === "h3" || name === "h4"
+    || name === "h5" || name === "h6" || name === "section" || name === "article"
+}
+
+function markupTag(source, start, end) {
+  var cursor = start + 1
+  var closing = source.charAt(cursor) === "/"
+  if (closing) cursor += 1
+  while (cursor < end && (source.charAt(cursor) === " " || source.charAt(cursor) === "\t" || source.charAt(cursor) === "\n" || source.charAt(cursor) === "\r")) cursor += 1
+  var nameStart = cursor
+  while (cursor < end) {
+    var code = source.charCodeAt(cursor)
+    if (!((code >= 97 && code <= 122) || (code >= 48 && code <= 57))) break
+    cursor += 1
+  }
+  return { name: source.slice(nameStart, cursor), closing: closing }
+}
+
+// Flatten markup in one forward pass. A missing closing angle bracket ends
+// parsing instead of retrying a search from every apparent opening bracket.
+function markupToPlainText(value) {
+  var source = String(value || "")
+  var lowerSource = source.toLowerCase()
+  var output = []
+  var cursor = 0
+
+  while (cursor < source.length) {
+    var start = source.indexOf("<", cursor)
+    if (start < 0) {
+      output.push(source.slice(cursor))
+      break
+    }
+    if (start > cursor) output.push(source.slice(cursor, start))
+
+    var end = source.indexOf(">", start + 1)
+    if (end < 0) break
+    var tag = markupTag(lowerSource, start, end)
+    if (!tag.closing && (tag.name === "script" || tag.name === "style")) {
+      var closingStart = lowerSource.indexOf("</" + tag.name, end + 1)
+      if (closingStart < 0) break
+      var closingEnd = lowerSource.indexOf(">", closingStart + tag.name.length + 2)
+      if (closingEnd < 0) break
+      cursor = closingEnd + 1
+      output.push(" ")
+      continue
+    }
+
+    output.push(isMarkupBreak(tag.name) ? "\n" : " ")
+    cursor = end + 1
+  }
+  return output.join("")
+}
+
+function normalizeText(value) {
+  var source = String(value || "")
+  var output = []
+  var pendingSpace = false
+  var pendingNewlines = 0
+
+  for (var cursor = 0; cursor < source.length; cursor++) {
+    var character = source.charAt(cursor)
+    if (character === "\r") continue
+    if (character === "\n") {
+      pendingSpace = false
+      if (output.length > 0) pendingNewlines = Math.min(2, pendingNewlines + 1)
+      continue
+    }
+    if (character === " " || character === "\t") {
+      if (output.length > 0 && pendingNewlines === 0) pendingSpace = true
+      continue
+    }
+    while (pendingNewlines > 0) {
+      output.push("\n")
+      pendingNewlines -= 1
+    }
+    if (pendingSpace) output.push(" ")
+    pendingSpace = false
+    output.push(character)
+  }
+  return output.join("").trim()
+}
+
+function stripMarkdown(value) {
+  var source = String(value || "")
+  var output = []
+  var linkLabel = []
+  var state = "text"
+  var lineStart = true
+
+  for (var cursor = 0; cursor < source.length; cursor++) {
+    var character = source.charAt(cursor)
+    if (state === "label") {
+      if (character === "]") state = "after-label"
+      else linkLabel.push(character)
+      continue
+    }
+    if (state === "after-label") {
+      if (character === "(") {
+        state = "target"
+        continue
+      }
+      output.push("[" + linkLabel.join("") + "]")
+      linkLabel = []
+      state = "text"
+    }
+    if (state === "target") {
+      if (character === ")") {
+        output.push(linkLabel.join(""))
+        linkLabel = []
+        state = "text"
+      }
+      continue
+    }
+
+    if (lineStart && character === "#") {
+      var markerEnd = cursor
+      while (markerEnd < source.length && source.charAt(markerEnd) === "#" && markerEnd - cursor < 6) markerEnd += 1
+      if (markerEnd > cursor && (source.charAt(markerEnd) === " " || source.charAt(markerEnd) === "\t")) {
+        while (markerEnd < source.length && (source.charAt(markerEnd) === " " || source.charAt(markerEnd) === "\t")) markerEnd += 1
+        cursor = markerEnd - 1
+        continue
+      }
+    }
+    if (character === "[") {
+      state = "label"
+      linkLabel = []
+      continue
+    }
+    if (character !== "*" && character !== "_" && character !== "`") output.push(character)
+    lineStart = character === "\n"
+  }
+
+  if (state === "label") output.push("[" + linkLabel.join(""))
+  else if (state === "after-label") output.push("[" + linkLabel.join("") + "]")
+  else if (state === "target") output.push(linkLabel.join(""))
+  return output.join("")
 }
 
 function readingText(html) {
@@ -107,23 +280,8 @@ function readingText(html) {
   // The RSS feed's first item is today's reading. Its description is escaped
   // HTML, so decode it before flattening the content into safe plain text.
   var rssDescription = firstRssDescription(source)
-  if (rssDescription !== "") source = decodeEntities(rssDescription)
-
-  // Drop non-reading content before tags become text. The remaining markup is
-  // flattened into plain text and is always shown in a Text.PlainText sink.
-  source = source
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-    .replace(/<\/?(?:br|p|div|li|h[1-6]|section|article)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-
-  source = decodeEntities(source)
-    .replace(/\r/g, "")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
+  if (rssDescription !== "") source = rssDescription
+  source = normalizeText(markupToPlainText(decodeEntities(source)))
 
   var start = source.indexOf("Daily Readings")
   if (start >= 0) source = source.slice(start)
@@ -134,29 +292,31 @@ function readingText(html) {
   // dropping metadata, link targets, and presentation-only characters.
   var markdownStart = source.indexOf("Markdown Content:")
   if (markdownStart >= 0) source = source.slice(markdownStart + "Markdown Content:".length)
-  source = source
-    .replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1")
-    .replace(/(^|\n)#{1,6}\s*/g, "$1")
-    .replace(/[*_`]/g, "")
+  source = stripMarkdown(source)
 
   return source.slice(0, maxDisplayCharacters).trim()
 }
 
 function readingSections(html) {
   var lines = readingText(html).split("\n")
-  var headingPatterns = [
-    { expression: /^Reading\s+(?:I|1)\b\s*(.*)$/i, title: "Reading I" },
-    { expression: /^Reading\s+(?:II|2)\b\s*(.*)$/i, title: "Reading II" },
-    { expression: /^Responsorial Psalm\b\s*(.*)$/i, title: "Responsorial Psalm" },
-    { expression: /^Alleluia\b\s*(.*)$/i, title: "Alleluia" },
-    { expression: /^Gospel\b\s*(.*)$/i, title: "Gospel" }
-  ]
-
   function sectionHeader(line) {
-    for (var patternIndex = 0; patternIndex < headingPatterns.length; patternIndex++) {
-      var pattern = headingPatterns[patternIndex]
-      var match = line.match(pattern.expression)
-      if (match) return { heading: pattern.title, citation: String(match[1] || "").trim() }
+    var source = String(line || "").trim()
+    var lowerSource = source.toLowerCase()
+    var headings = [
+      { prefix: "reading ii", title: "Reading II" },
+      { prefix: "reading i", title: "Reading I" },
+      { prefix: "reading 2", title: "Reading II" },
+      { prefix: "reading 1", title: "Reading I" },
+      { prefix: "responsorial psalm", title: "Responsorial Psalm" },
+      { prefix: "alleluia", title: "Alleluia" },
+      { prefix: "gospel", title: "Gospel" }
+    ]
+    for (var headingIndex = 0; headingIndex < headings.length; headingIndex++) {
+      var heading = headings[headingIndex]
+      if (lowerSource.slice(0, heading.prefix.length) !== heading.prefix) continue
+      var next = lowerSource.charAt(heading.prefix.length)
+      if (next !== "" && next !== " " && next !== "\t" && next !== "," && next !== ":") continue
+      return { heading: heading.title, citation: source.slice(heading.prefix.length).trim() }
     }
     return null
   }
@@ -176,7 +336,7 @@ function readingSections(html) {
 
   if (current && current.body.length > 0) sections.push(current)
   for (var sectionIndex = 0; sectionIndex < sections.length; sectionIndex++)
-    sections[sectionIndex].text = sections[sectionIndex].body.join("\n").replace(/\n{3,}/g, "\n\n").trim()
+    sections[sectionIndex].text = normalizeText(sections[sectionIndex].body.join("\n"))
 
   return sections.filter(function(section) { return section.text !== "" })
 }
