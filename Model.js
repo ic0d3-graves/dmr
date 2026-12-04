@@ -2,6 +2,8 @@
 
 var maxResponseBytes = 524288
 var maxDisplayCharacters = 50000
+var maxFeedItems = 14
+var maxItemBytes = 65536
 
 function readingUrl() {
   return "https://bible.usccb.org/readings.rss"
@@ -20,10 +22,72 @@ function decodeEntities(value) {
 }
 
 function firstRssDescription(source) {
-  var firstItem = String(source || "").match(/<item\b[^>]*>[\s\S]*?<\/item>/i)
-  if (!firstItem) return ""
-  var description = firstItem[0].match(/<description\b[^>]*>([\s\S]*?)<\/description>/i)
-  return description ? description[1] : ""
+  var items = rssItemBlocks(source, 1)
+  return items.length > 0 ? rssElementContent(items[0], "description") : ""
+}
+
+function tagBoundary(character) {
+  return character === ">" || character === "/" || character === " "
+    || character === "\t" || character === "\r" || character === "\n"
+}
+
+function openingTagEnd(lowerSource, start, name) {
+  var afterName = start + name.length + 1
+  if (!tagBoundary(lowerSource.charAt(afterName))) return -1
+  return lowerSource.indexOf(">", afterName)
+}
+
+// Extract a bounded number of complete RSS items without a feed-wide regex.
+// A malformed opening item with no closing tag ends the scan once, instead of
+// allocating and repeatedly scanning every apparent item in the response.
+function rssItemBlocks(value, limit) {
+  var source = String(value || "").slice(0, maxResponseBytes)
+  var lowerSource = source.toLowerCase()
+  var itemName = "item"
+  var openTag = "<" + itemName
+  var closeTag = "</" + itemName + ">"
+  var blocks = []
+  var cursor = 0
+  var scanned = 0
+  var maximum = Math.max(0, Math.min(maxFeedItems, Number(limit) || 0))
+
+  while (blocks.length < maximum && scanned < maximum && cursor < lowerSource.length) {
+    var start = lowerSource.indexOf(openTag, cursor)
+    if (start < 0) break
+    var openEnd = openingTagEnd(lowerSource, start, itemName)
+    if (openEnd < 0) break
+    var closeStart = lowerSource.indexOf(closeTag, openEnd + 1)
+    if (closeStart < 0) break
+
+    var end = closeStart + closeTag.length
+    scanned += 1
+    if (end - start <= maxItemBytes) blocks.push(source.slice(start, end))
+    cursor = end
+  }
+
+  return blocks
+}
+
+function rssElementContent(value, name) {
+  var source = String(value || "")
+  var lowerSource = source.toLowerCase()
+  var elementName = String(name || "").toLowerCase()
+  var openTag = "<" + elementName
+  var closeTag = "</" + elementName + ">"
+  var cursor = 0
+
+  while (cursor < lowerSource.length) {
+    var start = lowerSource.indexOf(openTag, cursor)
+    if (start < 0) return ""
+    var openEnd = openingTagEnd(lowerSource, start, elementName)
+    if (openEnd >= 0) {
+      var closeStart = lowerSource.indexOf(closeTag, openEnd + 1)
+      return closeStart < 0 ? "" : source.slice(openEnd + 1, closeStart)
+    }
+    cursor = start + openTag.length
+  }
+
+  return ""
 }
 
 function rssField(source, name) {
@@ -119,10 +183,10 @@ function readingSections(html) {
 
 function feedItems(xml) {
   var source = String(xml || "").slice(0, maxResponseBytes)
-  var matches = source.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || []
+  var matches = rssItemBlocks(source, maxFeedItems)
   var items = []
 
-  for (var index = 0; index < matches.length && items.length < 14; index++) {
+  for (var index = 0; index < matches.length && items.length < maxFeedItems; index++) {
     var item = matches[index]
     var sections = readingSections(item)
     var link = safeUsccbLink(rssField(item, "link"))
@@ -144,7 +208,7 @@ function feedItems(xml) {
 function safeCachedItems(value) {
   if (!(value instanceof Array)) return []
   var items = []
-  for (var index = 0; index < value.length && items.length < 14; index++) {
+  for (var index = 0; index < value.length && items.length < maxFeedItems; index++) {
     var item = value[index]
     if (!item || typeof item !== "object") continue
     var key = safeUsccbLink(item.key)
